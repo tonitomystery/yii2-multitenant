@@ -2,66 +2,82 @@
 
 namespace app\controllers;
 
-use Yii;
-use yii\web\Controller;
-use yii\web\ForbiddenHttpException;
+use app\components\TenantContext;
 use app\models\Tenant;
 use app\models\TenantUser;
 use app\models\User;
+use Yii;
+use yii\filters\AccessControl;
+use yii\web\Controller;
+use yii\web\ForbiddenHttpException;
+use yii\web\NotFoundHttpException;
 
 /**
- * BaseController provides common functionality for tenant-aware controllers.
+ * Base for tenant-aware controllers.
+ *
+ * Resolves `?tenant_id=`, checks that the logged-in user is a member and only
+ * then puts the tenant in TenantContext. From there on every TenantActiveRecord
+ * is scoped automatically.
  */
 class BaseController extends Controller
 {
-    /**
-     * @var Tenant|null Current tenant instance
-     */
-    public $tenant;
+    /** Query parameter that carries the tenant id. */
+    public string $tenantParam = 'tenant_id';
 
-    /**
-     * @var string|null Current tenant ID from URL parameter
-     */
-    public $tenant_id;
+    /** If true, requests without a tenant are sent to the tenant selector. */
+    public bool $requireTenant = true;
 
-    /**
-     * {@inheritdoc}
-     */
+    public ?Tenant $tenant = null;
+    public ?string $tenant_id = null;
+
+    public function behaviors()
+    {
+        return [
+            'access' => [
+                'class' => AccessControl::class,
+                'rules' => [
+                    ['allow' => true, 'roles' => ['@']],
+                ],
+            ],
+        ];
+    }
+
     public function beforeAction($action)
     {
+        TenantContext::clear();
+
+        // Runs AccessControl first: guests are sent to login before we touch tenants.
         if (!parent::beforeAction($action)) {
             return false;
         }
 
-        // Get tenant_id from GET parameter
-        $this->tenant_id = Yii::$app->request->get('tenant_id');
+        $tenantId = Yii::$app->request->get($this->tenantParam);
 
-        // If tenant_id is provided, verify and load tenant
-        if ($this->tenant_id) {
-            $this->tenant = Tenant::findOne($this->tenant_id);
-
-            // Verify tenant exists
-            if (!$this->tenant) {
-                throw new ForbiddenHttpException('Tenant not found.');
+        if (empty($tenantId) || !is_string($tenantId)) {
+            if ($this->requireTenant) {
+                $this->redirect(['/site/select-tenant']);
+                return false;
             }
-
-            // Verify user belongs to this tenant
-            if (!Yii::$app->user->isGuest) {
-                $userId = $this->getUser()->id;
-                $belongsToTenant = TenantUser::find()
-                    ->where(['tenant_id' => $this->tenant_id, 'user_id' => $userId])
-                    ->exists();
-
-                if (!$belongsToTenant) {
-                    throw new ForbiddenHttpException('You do not have access to this tenant.');
-                }
-            }
-
-
-            // Set tenant ID in session
-            Yii::$app->params['tenant_id'] = $this->tenant_id;
-            Yii::$app->params['tenant'] = $this->tenant;
+            return true;
         }
+
+        $tenant = Tenant::findOne(['id' => $tenantId]);
+        if ($tenant === null) {
+            throw new NotFoundHttpException('Tenant not found.');
+        }
+
+        // Membership is checked always, even if a child controller drops AccessControl.
+        $membership = TenantUser::findOne([
+            'tenant_id' => $tenant->id,
+            'user_id' => Yii::$app->user->id,
+        ]);
+        if ($membership === null) {
+            throw new ForbiddenHttpException('You do not have access to this tenant.');
+        }
+
+        TenantContext::set($tenant, $membership->role);
+        $this->tenant = $tenant;
+        $this->tenant_id = $tenant->id;
 
         return true;
     }
@@ -69,5 +85,15 @@ class BaseController extends Controller
     public function getUser(): User
     {
         return Yii::$app->user->identity;
+    }
+
+    /**
+     * Throws 403 unless the user's role in the current tenant is one of $roles.
+     */
+    protected function requireRole(string ...$roles): void
+    {
+        if (!in_array(TenantContext::role(), $roles, true)) {
+            throw new ForbiddenHttpException('You do not have permission to perform this action.');
+        }
     }
 }
