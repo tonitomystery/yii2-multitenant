@@ -9,6 +9,7 @@ use yii\web\Controller;
 use yii\web\NotFoundHttpException;
 use yii\filters\VerbFilter;
 use yii\filters\AccessControl;
+use yii\web\ForbiddenHttpException;
 use Yii;
 
 /**
@@ -52,8 +53,11 @@ class TenantController extends Controller
     {
 
         // Only the tenants the current user belongs to.
+        $identity = Yii::$app->user->identity;
         $dataProvider = new ActiveDataProvider([
-            'query' => Yii::$app->user->identity->getTenants(),
+            'query' => $identity !== null
+                ? $identity->getTenants()
+                : Tenant::find()->where('0=1'),
             /*
             'pagination' => [
                 'pageSize' => 50
@@ -92,7 +96,10 @@ class TenantController extends Controller
     public function actionCreate()
     {
         $model = new Tenant();
-        $user  = \Yii::$app->user->identity;
+        $user = Yii::$app->user->identity;
+        if ($user === null) {
+            throw new ForbiddenHttpException('You must be signed in to create a tenant.');
+        }
 
         if ($this->request->isPost) {
             $transaction = \Yii::$app->db->beginTransaction();

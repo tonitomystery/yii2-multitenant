@@ -61,20 +61,19 @@ class BaseController extends Controller
             return true;
         }
 
-        $tenant = Tenant::findOne(['id' => $tenantId]);
-        if ($tenant === null) {
+        // Resolve tenant and membership in one query. A missing tenant or a
+        // membership both result in 404, so tenant ids are not disclosed.
+        $membership = TenantUser::find()
+            ->innerJoinWith('tenant')
+            ->where([
+                'tenant_user.tenant_id' => (string) $tenantId,
+                'tenant_user.user_id' => Yii::$app->user->id,
+            ])->one();
+        if ($membership === null || $membership->tenant === null) {
             throw new NotFoundHttpException('Tenant not found.');
         }
 
-        // Membership is checked always, even if a child controller drops AccessControl.
-        $membership = TenantUser::findOne([
-            'tenant_id' => $tenant->id,
-            'user_id' => Yii::$app->user->id,
-        ]);
-        if ($membership === null) {
-            throw new ForbiddenHttpException('You do not have access to this tenant.');
-        }
-
+        $tenant = $membership->tenant;
         TenantContext::set($tenant, $membership->role);
         $this->tenant = $tenant;
         $this->tenant_id = $tenant->id;

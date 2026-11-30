@@ -69,9 +69,7 @@ class TenantBehavior extends Behavior
         }
 
         $old = $owner->getOldAttribute($this->attribute);
-        if (!empty($old)) {
-            Yii::warning(get_class($owner) . ": blocked change of {$this->attribute}.", 'security.multitenant');
-            $owner->{$this->attribute} = $old;
-        }
+        Yii::warning(get_class($owner) . ": blocked change of {$this->attribute}.", 'security.multitenant');
+        $owner->{$this->attribute} = $old;
     }
 }

@@ -1,7 +1,5 @@
 <?php
 
-// use Yii; 
-
 use app\components\TenantContext;
 use app\models\Tenant;
 use app\models\User;

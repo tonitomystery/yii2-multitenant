@@ -121,6 +121,26 @@ class TenantScopeTest extends \Codeception\Test\Unit
         $this->assertSame($this->acme->id, $project->tenant_id);
     }
 
+    public function testTenantIdCannotBeSetFromLegacyEmptyValue()
+    {
+        TenantContext::withoutTenant(function () {
+            $project = new Project([
+                'name' => 'Legacy',
+                'tenant_id' => '',
+            ]);
+            $project->save(false);
+            $this->assertSame('', $project->tenant_id);
+        });
+
+        $project = TenantContext::withoutTenant(fn() => Project::findOne(['name' => 'Legacy']));
+        TenantContext::set($this->acme);
+        $project->tenant_id = $this->globex->id;
+        $project->save();
+
+        $project->refresh();
+        $this->assertSame('', $project->tenant_id);
+    }
+
     public function testMassOperationsAreScoped()
     {
         TenantContext::set($this->acme);

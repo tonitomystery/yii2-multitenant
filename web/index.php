@@ -7,6 +7,10 @@ defined('YII_ENV') or define('YII_ENV', 'dev');
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/../vendor/yiisoft/yii2/Yii.php';
 
+if (!function_exists('loadEnv')) {
+    require __DIR__ . '/../components/helpers.php';
+}
+
 loadEnv(__DIR__ . '/../.env');
 
 $config = require __DIR__ . '/../config/web.php';
