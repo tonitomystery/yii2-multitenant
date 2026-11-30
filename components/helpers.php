@@ -1,7 +1,7 @@
 <?php
 
-// use Yii; 
-
+use app\components\TenantContext;
+use app\models\Tenant;
 use app\models\User;
 use yii\helpers\Url;
 use yii\helpers\Html;
@@ -45,17 +45,43 @@ function loadConfig($name)
     return require $basePath . "/config/{$name}.php";
 }
 
-function user(): User
+function user(): ?User
 {
-    /** @var User $user */
-    return Yii::$app->user->identity;
+    $identity = Yii::$app->user->identity ?? null;
+    return $identity instanceof User ? $identity : null;
 }
 
-function tenant()
+/** Current tenant, or null outside a tenant context. */
+function tenant(): ?Tenant
 {
-    return Yii::$app->params['institution'];
+    return TenantContext::get();
 }
-function tenantid()
+
+/** Current tenant id, or null outside a tenant context. */
+function tenantid(): ?string
 {
-    return Yii::$app->params['institution']->uid;
+    return TenantContext::id();
+}
+
+/**
+ * Minimal .env loader (KEY=value per line). Real environment variables win,
+ * so Docker/CI can override anything in the file.
+ */
+function loadEnv(string $file): void
+{
+    if (!is_file($file)) {
+        return;
+    }
+    foreach (file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
+        $line = trim($line);
+        if ($line === '' || $line[0] === '#' || !str_contains($line, '=')) {
+            continue;
+        }
+        [$key, $value] = array_map('trim', explode('=', $line, 2));
+        $value = trim($value, "\"'");
+        if (getenv($key) === false) {
+            putenv("{$key}={$value}");
+            $_ENV[$key] = $value;
+        }
+    }
 }

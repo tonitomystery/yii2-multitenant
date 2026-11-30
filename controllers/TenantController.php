@@ -9,6 +9,7 @@ use yii\web\Controller;
 use yii\web\NotFoundHttpException;
 use yii\filters\VerbFilter;
 use yii\filters\AccessControl;
+use yii\web\ForbiddenHttpException;
 use Yii;
 
 /**
@@ -51,8 +52,12 @@ class TenantController extends Controller
     public function actionIndex()
     {
 
+        // Only the tenants the current user belongs to.
+        $identity = Yii::$app->user->identity;
         $dataProvider = new ActiveDataProvider([
-            'query' => Tenant::find(),
+            'query' => $identity !== null
+                ? $identity->getTenants()
+                : Tenant::find()->where('0=1'),
             /*
             'pagination' => [
                 'pageSize' => 50
@@ -91,7 +96,10 @@ class TenantController extends Controller
     public function actionCreate()
     {
         $model = new Tenant();
-        $user  = \Yii::$app->user->identity;
+        $user = Yii::$app->user->identity;
+        if ($user === null) {
+            throw new ForbiddenHttpException('You must be signed in to create a tenant.');
+        }
 
         if ($this->request->isPost) {
             $transaction = \Yii::$app->db->beginTransaction();
@@ -106,11 +114,7 @@ class TenantController extends Controller
                     }
                     $transaction->commit();
 
-                    // Set tenant session
-                    Yii::$app->session->set('tenant_id', $model->id);
-                    Yii::$app->session->set('tenant_name', $model->name);
-
-                    return $this->goHome();
+                    return $this->redirect(['dashboard/index', 'tenant_id' => $model->id]);
                 }
                 $transaction->rollBack();
             } catch (\Exception $e) {
@@ -133,7 +137,7 @@ class TenantController extends Controller
      */
     public function actionUpdate($id)
     {
-        $model = $this->findModel($id);
+        $model = $this->findModel($id, ['owner']);
 
         if ($this->request->isPost && $model->load($this->request->post()) && $model->save()) {
             return $this->redirect(['view', 'id' => $model->id]);
@@ -153,24 +157,30 @@ class TenantController extends Controller
      */
     public function actionDelete($id)
     {
-        $this->findModel($id)->delete();
+        $this->findModel($id, ['owner'])->delete();
 
         return $this->redirect(['index']);
     }
 
     /**
-     * Finds the Tenant model based on its primary key value.
-     * If the model is not found, a 404 HTTP exception will be thrown.
-     * @param string $id ID
-     * @return Tenant the loaded model
-     * @throws NotFoundHttpException if the model cannot be found
+     * Finds a Tenant the current user belongs to.
+     * Returns 404 (not 403) for tenants of other users, so ids can't be probed.
+     *
+     * @param string $id
+     * @param string[]|null $roles if set, the user's role in the tenant must be one of these
+     * @throws NotFoundHttpException
      */
-    protected function findModel($id)
+    protected function findModel($id, ?array $roles = null): Tenant
     {
-        if (($model = Tenant::findOne(['id' => $id])) !== null) {
-            return $model;
+        $membership = TenantUser::findOne([
+            'tenant_id' => (string) $id,
+            'user_id' => Yii::$app->user->id,
+        ]);
+
+        if ($membership === null || ($roles !== null && !in_array($membership->role, $roles, true))) {
+            throw new NotFoundHttpException('The requested page does not exist.');
         }
 
-        throw new NotFoundHttpException('The requested page does not exist.');
+        return $membership->tenant;
     }
 }

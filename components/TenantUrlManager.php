@@ -2,54 +2,41 @@
 
 namespace app\components;
 
-use Yii;
 use yii\web\UrlManager;
 
+/**
+ * Keeps the current tenant in every generated URL as `?tenant_id=`.
+ *
+ * ```php
+ * Url::to(['project/view', 'id' => 5]); // /project/view?id=5&tenant_id=<uuid>
+ * ```
+ */
 class TenantUrlManager extends UrlManager
 {
-    /**
-     * @var string The tenant identifier parameter name in the URL
-     */
-    public $name = 'tenant_id';
+    /** Query parameter that carries the tenant id. */
+    public string $name = 'tenant_id';
 
-    /**
-     * @var array List of routes that should be excluded from tenant handling
-     */
-    public $blackList = [
-        'site/login',
-        'site/select-tenant',
-        'site/logout',
-        'login',
-        'register',
+    /** Routes that never carry a tenant. */
+    public array $blackList = [
         'site/index',
+        'site/login',
+        'site/logout',
+        'site/signup',
+        'site/select-tenant',
+        'tenant/index',
+        'tenant/create',
     ];
 
-    /**
-     * @var array List of domains that should be excluded from tenant detection
-     */
-    public $excludedDomains = [];
-
-    /**
-     * @var bool Whether the tenant is identified by subdomain
-     */
-    public $tenantBySubdomain = false;
-
-    /**
-     * @var bool Whether the tenant is identified by path
-     */
-    public $tenantByPath = true;
     public function createUrl($params)
     {
-        $route = is_array($params) && isset($params[0]) ? $params[0] : null;
-        if (in_array($route, $this->blackList)) {
-            return parent::createUrl($params);
+        $params = (array) $params;
+        $route = ltrim((string) ($params[0] ?? ''), '/');
+        $tenantId = TenantContext::id();
+
+        if ($tenantId !== null && !isset($params[$this->name]) && !in_array($route, $this->blackList, true)) {
+            $params[$this->name] = $tenantId;
         }
-        if (is_array($params) && !isset($params[$this->name])) {
-            $tenantId = Yii::$app->request->get($this->name);
-            if ($tenantId) {
-                $params[$this->name] = $tenantId;
-            }
-        }
+
         return parent::createUrl($params);
     }
 }

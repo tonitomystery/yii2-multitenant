@@ -2,7 +2,7 @@
 
 $params = array_merge(
     require __DIR__ . '/params.php',
-    require __DIR__ . '/params-local.php'
+    is_file(__DIR__ . '/params-local.php') ? require __DIR__ . '/params-local.php' : []
 );
 $db = require __DIR__ . '/db.php';
 
@@ -17,7 +17,7 @@ $config = [
     'components' => [
         'request' => [
             // !!! insert a secret key in the following (if it is empty) - this is required by cookie validation
-            'cookieValidationKey' => $params['cookieValidationKey'],
+            'cookieValidationKey' => getenv('COOKIE_VALIDATION_KEY') ?: ($params['cookieValidationKey'] ?? ''),
         ],
         'cache' => [
             'class' => 'yii\caching\FileCache',
@@ -49,8 +49,6 @@ $config = [
             'class' => 'app\components\TenantUrlManager',
             'enablePrettyUrl' => true,
             'showScriptName' => false,
-            'tenantBySubdomain' => true,
-            'excludedDomains' => ['localhost', '127.0.0.1'],
             // 'rules' => [
             //     'site/<action:[\w\-]+>' => 'site/<action>',
             //     'tenant/<action:[\w\-]+>' => 'tenant/<action>',
